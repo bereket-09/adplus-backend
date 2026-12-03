@@ -143,7 +143,7 @@ exports.list = async (req, res, next) => {
 exports.update = async (req, res, next) => {
   try {
     const { name, email, total_budget, contact_info, status, company_name, business_reg_number, business_address, kyc_status } = req.body;
-    const marketerId = req.params.id;
+    const marketerId = req.params.id || req.params.userId;
     logger.info(`MarketerController.update - Updating marketer: ${marketerId}`);
 
     const marketer = await Marketer.findById(marketerId);

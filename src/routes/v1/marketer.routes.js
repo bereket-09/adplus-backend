@@ -17,8 +17,8 @@ router.get('/:id', MarketerController.get);
 router.get('/', MarketerController.list);
 
 
-// PUT /api/v1/marketer/:userId
-router.put('/:userId', MarketerController.update);
+// PUT /api/v1/marketer/:id
+router.put('/:id', MarketerController.update);
 router.post('/:id/kyc', upload.single('document'), MarketerController.uploadKYCDoc);
 
 module.exports = router;

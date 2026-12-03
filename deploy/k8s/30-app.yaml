@@ -1,0 +1,99 @@
+# AdPlus app split into two Deployments:
+#   - adplus-api     : HTTP producers, no consumers (WORKERS_ENABLED=false)
+#   - adplus-workers : consumers only, no HTTP traffic (WORKERS_ENABLED=true)
+# This keeps a slow worker from ever affecting request ingest.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: adplus-config
+  namespace: adplus
+data:
+  KAFKA_ENABLED: "true"
+  KAFKA_BROKERS: "adplus-kafka-bootstrap:9092"   # Strimzi bootstrap service
+  KAFKA_CLIENT_ID: "adplus-backend"
+  KAFKA_TOPIC_PREFIX: "adplus"
+  KAFKA_CONSUMER_GROUP: "adplus-workers"
+  KAFKA_ACKS: "all"
+  KAFKA_MAX_IN_FLIGHT: "1"
+---
+# Put MONGO_URI, JWT_SECRET, SUPABASE_*, SASL creds here (example only).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: adplus-secrets
+  namespace: adplus
+type: Opaque
+stringData:
+  MONGO_URI: "mongodb+srv://REPLACE_ME"
+  JWT_SECRET: "REPLACE_ME"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adplus-api
+  namespace: adplus
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: adplus-api }
+  template:
+    metadata:
+      labels: { app: adplus-api }
+    spec:
+      containers:
+        - name: api
+          image: REGISTRY/adplus-backend:latest
+          command: ["node", "server.js"]
+          ports: [{ containerPort: 3000 }]
+          envFrom:
+            - configMapRef: { name: adplus-config }
+            - secretRef: { name: adplus-secrets }
+          env:
+            - name: WORKERS_ENABLED
+              value: "false"          # API does NOT consume
+          readinessProbe:
+            httpGet: { path: /api/v1/health, port: 3000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "250m", memory: 512Mi }
+            limits:   { cpu: "1",    memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adplus-api
+  namespace: adplus
+spec:
+  selector: { app: adplus-api }
+  ports:
+    - port: 80
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adplus-workers
+  namespace: adplus
+spec:
+  replicas: 2                          # baseline; KEDA scales this on lag
+  selector:
+    matchLabels: { app: adplus-workers }
+  template:
+    metadata:
+      labels: { app: adplus-workers }
+    spec:
+      containers:
+        - name: workers
+          image: REGISTRY/adplus-backend:latest
+          command: ["node", "src/workers/index.js"]   # consumers only
+          envFrom:
+            - configMapRef: { name: adplus-config }
+            - secretRef: { name: adplus-secrets }
+          env:
+            - name: WORKERS_ENABLED
+              value: "true"
+          resources:
+            requests: { cpu: "250m", memory: 512Mi }
+            limits:   { cpu: "1",    memory: 1Gi }

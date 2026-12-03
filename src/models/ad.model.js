@@ -19,15 +19,45 @@ const adSchema = new mongoose.Schema({
   
   // Flexible Configuration
   payment_type: { type: String, default: 'standard' }, // standard, premium, etc.
-  billing_model: { type: String, default: 'view_only' },
-  
+  // Billing model: cpv (view_only) | cpv_cpc (view_and_click) | cpc (click_only)
+  billing_model: { type: String, default: 'cpv' },
+
+  // House / fallback ad: served when no paid ad is eligible. Never charged,
+  // bypasses budget & frequency caps so we never show an empty experience.
+  is_house: { type: Boolean, default: false },
+
   start_date: Date,
   end_date: Date,
   priority: { type: Number, default: 5 }, // 1-10, 10 being highest
   rate_tier: { type: String, enum: ['normal', 'premium'], default: 'normal' },
   campaign_type: { type: String, enum: ['video_ads', 'banner_ads', 'interstitial'], default: 'video_ads' },
   tags: [String], // e.g. ['sports', 'music', 'news']
-  status: { type: String, enum: ['pending_approval', 'active', 'paused', 'expired'], default: 'pending_approval' },
+  status: { type: String, enum: ['pending_approval', 'scheduled', 'active', 'paused', 'expired'], default: 'pending_approval' },
+
+  // Reward catalog linkage (reward-catalog feature)
+  reward_catalog_id: { type: mongoose.Schema.Types.ObjectId, ref: 'RewardCatalog', default: null },
+
+  // Targeting rules (engine-settings-targeting feature)
+  targeting: {
+    device_types: [String],
+    platforms: [String],
+    countries: [String],
+    hours: [Number],
+  },
+
+  // IAB, OpenRTB & VAST specification extensions
+  duration: { type: Number, default: 30 },
+  advertiser_domain: String,
+  iab_categories: [String],
+  bid_floor: { type: Number, default: 0 },
+  vast_media_files: [{
+    url: String,
+    mime_type: { type: String, default: 'video/mp4' },
+    bitrate: { type: Number, default: 1500 },
+    width: { type: Number, default: 1920 },
+    height: { type: Number, default: 1080 }
+  }],
+
   created_at: { type: Date, default: Date.now }
 });
 

@@ -26,7 +26,8 @@ const marketerSchema = new mongoose.Schema({
   }],
   kyc_status: {
     type: String,
-    enum: ['unverified', 'pending', 'verified', 'rejected'],
+    // 'pending_review' = admin requested fixes / awaiting re-review (between pending and rejected)
+    enum: ['unverified', 'pending', 'pending_review', 'verified', 'rejected'],
     default: 'unverified'
   },
   status: {

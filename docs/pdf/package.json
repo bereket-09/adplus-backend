@@ -1,0 +1,21 @@
+{
+  "name": "adplus-docs-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Renders AdRewards markdown docs (with Mermaid diagrams) to polished PDFs.",
+  "type": "commonjs",
+  "bin": {
+    "docs-pdf": "generate.js"
+  },
+  "scripts": {
+    "build": "node generate.js",
+    "build:kafka": "node generate.js ../KAFKA_DESIGN.md",
+    "build:overview": "node generate.js ../PLATFORM_OVERVIEW.md"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "markdown-it-anchor": "^9.2.0",
+    "mermaid": "^10.9.1",
+    "puppeteer": "^23.0.0"
+  }
+}

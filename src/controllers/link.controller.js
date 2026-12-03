@@ -80,10 +80,16 @@ exports.createLink = async (req, res, next) => {
     // -------------------------------------------
     // NO EXISTING LINK → CREATE NEW ONE
     // -------------------------------------------
+    // selectAd always tries to return something (paid -> cooled -> house ad).
+    // It only returns null when there is literally zero inventory anywhere,
+    // including no house ad — configure a house ad to guarantee a fill.
     const ad = await AdEngine.selectAd(msisdn);
     if (!ad) {
-      logger.error(`WatchLinkController.createLink - No active ads available`);
-      return res.status(400).json({ status: false, error: 'no active ads available' });
+      logger.error(`WatchLinkController.createLink - No inventory (no paid or house ads)`);
+      return res.status(503).json({
+        status: false,
+        error: 'No ads available right now. Please try again shortly.'
+      });
     }
 
     const token = generateToken();
@@ -197,12 +203,28 @@ exports.getVideoByToken = async (req, res, next) => {
       // return res.status(403).json({ status: false, error: 'device or ip changed; rewatch required' });
     }
 
-    // --- Secure Key Generation ---
-    if (!watch.secure_key) {
-      const salt = await bcrypt.genSalt(10);
-      watch.secure_key = await bcrypt.hash(`${watch._id}-${Date.now()}`, salt);
-      logger.info(`WatchLinkController.getVideoByToken - Secure key generated for token ${token}`);
+    const ProofOfViewEngine = require('../utils/povEngine');
+
+    // Cached ad lookup for high TPS
+    const adCacheKey = `ad:${watch.ad_id}`;
+    let ad = cache.get(adCacheKey);
+    if (!ad) {
+      ad = await Ad.findById(watch.ad_id).lean();
+      if (ad) cache.set(adCacheKey, ad, 60_000); // 1 min cache
     }
+    const video_url = (ad && ad.video_file_path) ? ad.video_file_path : '';
+    const adDuration = ad?.duration || 30;
+
+    // --- Fast, Tamper-Proof HMAC Session Ticket Generation ---
+    const sessionTicket = ProofOfViewEngine.createSessionTicket({
+      token: watch.token,
+      adId: watch.ad_id,
+      msisdn: watch.msisdn,
+      duration: adDuration,
+    });
+    watch.secure_key = sessionTicket;
+    watch.session_ticket = sessionTicket;
+    watch.duration = adDuration;
 
     watch.status = 'opened';
     watch.opened_at = new Date();
@@ -223,16 +245,7 @@ exports.getVideoByToken = async (req, res, next) => {
       ip, user_agent: ua, request_payload: meta.payload
     });
 
-    // Cached ad lookup for high TPS
-    const adCacheKey = `ad:${watch.ad_id}`;
-    let ad = cache.get(adCacheKey);
-    if (!ad) {
-      ad = await Ad.findById(watch.ad_id).lean();
-      if (ad) cache.set(adCacheKey, ad, 60_000); // 1 min cache
-    }
-    const video_url = (ad && ad.video_file_path) ? ad.video_file_path : '';
-
-    logger.info(`WatchLinkController.getVideoByToken - Video URL generated for token ${token}, msisdn ${watch.msisdn}`);
+    logger.info(`WatchLinkController.getVideoByToken - Session initialized for token ${token}, msisdn ${watch.msisdn}`);
 
     return res.json({ 
         status: true, 
@@ -240,6 +253,8 @@ exports.getVideoByToken = async (req, res, next) => {
         video_url, 
         token, 
         secure_key: watch.secure_key,
+        session_ticket: sessionTicket,
+        duration: adDuration,
         ad // Return the full ad object
     });
   } catch (err) {
