@@ -1,0 +1,63 @@
+# Kafka cluster via the Strimzi operator, in KRaft mode (no ZooKeeper).
+# Prereq: install the Strimzi operator into the cluster first, e.g.
+#   kubectl create namespace adplus
+#   kubectl apply -f 'https://strimzi.io/install/latest?namespace=adplus' -n adplus
+#
+# This uses the KafkaNodePool API (Strimzi >= 0.38, KRaft enabled).
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: kafka
+  namespace: adplus
+  labels:
+    strimzi.io/cluster: adplus
+spec:
+  replicas: 3
+  roles:
+    - controller
+    - broker
+  storage:
+    type: persistent-claim
+    size: 100Gi
+    deleteClaim: false
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "2"
+      memory: 6Gi
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: adplus
+  namespace: adplus
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: 3.7.0
+    replicas: 3
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+    config:
+      # HA: RF=3, tolerate one broker down while keeping acks=all writes.
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      auto.create.topics.enable: "false"
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

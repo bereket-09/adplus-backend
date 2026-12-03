@@ -22,8 +22,17 @@ const watchLinkSchema = new mongoose.Schema({
   last_position: { type: Number, default: 0 },
   max_position_reached: { type: Number, default: 0 },
   drop_off_point: { type: Number },
+  duration: { type: Number, default: 30 },
+  last_ping_at: { type: Date },
+  heartbeat_count: { type: Number, default: 0 },
+  session_ticket: { type: String },
   clicked: { type: Boolean, default: false },
-  clicked_at: { type: Date }
+  clicked_at: { type: Date },
+
+  // Reward outcome (set on completion / qualifying click)
+  reward_granted: { type: Boolean, default: false },
+  reward_offer_id: { type: String },
+  reward_record_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Reward' }
 });
 
 // TTL Index

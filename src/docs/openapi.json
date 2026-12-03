@@ -1,0 +1,486 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AdPlus Enterprise Programmatic & Video Ads API",
+    "version": "1.0.0",
+    "description": "Enterprise API for AdPlus Video Rewards, OpenRTB 2.5 / 3.0 Real-Time Bidding DSP, IAB VAST 4.2 / 3.0 Linear Video Ads, and AI Copilot Predictive Optimization.",
+    "contact": {
+      "name": "AdPlus Engineering Support",
+      "url": "https://adplus.io",
+      "email": "api-support@adplus.io"
+    },
+    "license": {
+      "name": "Proprietary",
+      "url": "https://adplus.io/terms"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000/api/v1",
+      "description": "Local Development Server"
+    },
+    {
+      "url": "https://api.adplus.io/api/v1",
+      "description": "Production Edge Cluster"
+    }
+  ],
+  "tags": [
+    { "name": "OpenRTB", "description": "IAB OpenRTB 2.5 & 3.0 programmatic auction bidding, win/loss telemetry" },
+    { "name": "VAST", "description": "IAB VAST 4.2 & 3.0 XML linear video generator and tracking beacons" },
+    { "name": "AI Copilot", "description": "Predictive bid optimization, pacing, dayparting, and anomaly detection" },
+    { "name": "Watch & Track", "description": "Proof-of-View video session initialization, telemetry pings, and completion verification" },
+    { "name": "Campaigns", "description": "Ad campaign creation, targeting rules, and lifecycle management" },
+    { "name": "Conversions", "description": "S2S Postback conversion attribution" },
+    { "name": "System & Health", "description": "Engine diagnostics, maintenance status, and telemetry" }
+  ],
+  "paths": {
+    "/openrtb/bid": {
+      "post": {
+        "tags": ["OpenRTB"],
+        "summary": "Process OpenRTB 2.5 / 3.0 Auction Bid Request",
+        "description": "Evaluates incoming programmatic impressions against active campaigns, targeting rules (geo, device, category, floor eCPV) and returns IAB-compliant BidResponse with VAST linear ad or HTML banner markup.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/OpenRtbBidRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Bid Response containing seatbid, price, and adm",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OpenRtbBidResponse" }
+              }
+            }
+          },
+          "204": {
+            "description": "No Bid (no eligible inventory or bid below floor)"
+          }
+        }
+      }
+    },
+    "/openrtb/win": {
+      "get": {
+        "tags": ["OpenRTB"],
+        "summary": "OpenRTB Win Notification (nurl)",
+        "description": "Records auction win telemetry and executes CPM impression billing with macro substitution.",
+        "parameters": [
+          { "name": "ad_id", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "bid_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "price", "in": "query", "description": "Clearing price in CPM (${AUCTION_PRICE})", "schema": { "type": "number" } }
+        ],
+        "responses": {
+          "200": { "description": "Win notice logged" }
+        }
+      },
+      "post": {
+        "tags": ["OpenRTB"],
+        "summary": "OpenRTB Win Notification POST payload",
+        "responses": { "200": { "description": "Win notice logged" } }
+      }
+    },
+    "/openrtb/loss": {
+      "get": {
+        "tags": ["OpenRTB"],
+        "summary": "OpenRTB Loss Notification (lurl)",
+        "description": "Records auction loss reason codes (e.g. 100 Below Floor, 102 Lost to Higher Bid) for AI copilot telemetry.",
+        "parameters": [
+          { "name": "ad_id", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "loss", "in": "query", "description": "IAB Loss Code (${AUCTION_LOSS})", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Loss notice recorded" } }
+      }
+    },
+    "/openrtb/status": {
+      "get": {
+        "tags": ["OpenRTB"],
+        "summary": "RTB Bidder Health & QPS Telemetry",
+        "responses": {
+          "200": {
+            "description": "DSP engine metrics",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OpenRtbStatusResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vast/linear/{adId}.xml": {
+      "get": {
+        "tags": ["VAST"],
+        "summary": "Generate IAB VAST 4.2 / 3.0 Linear XML Document",
+        "description": "Serves IAB compliant VAST XML containing Linear Video Creative, TrackingEvents, MediaFiles, and UniversalAdId.",
+        "parameters": [
+          { "name": "adId", "in": "path", "required": true, "description": "Ad ID or 'tag'/'dynamic'", "schema": { "type": "string" } },
+          { "name": "version", "in": "query", "description": "VAST version (4.2 or 3.0)", "schema": { "type": "string", "default": "4.2" } },
+          { "name": "skip", "in": "query", "description": "Skip offset (e.g. 00:00:05)", "schema": { "type": "string", "default": "00:00:05" } },
+          { "name": "msisdn", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Valid VAST XML Document",
+            "content": {
+              "application/xml": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vast/tag": {
+      "get": {
+        "tags": ["VAST"],
+        "summary": "VAST Ad Tag Endpoint",
+        "description": "Dynamic VAST ad tag for programmatic video players with contextual targeting parameters.",
+        "parameters": [
+          { "name": "ad_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "version", "in": "query", "schema": { "type": "string", "default": "4.2" } },
+          { "name": "device_type", "in": "query", "schema": { "type": "string" } },
+          { "name": "country", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "VAST XML" }
+        }
+      }
+    },
+    "/vast/track/impression": {
+      "get": {
+        "tags": ["VAST"],
+        "summary": "VAST Impression Tracking Beacon",
+        "responses": { "200": { "description": "1x1 Transparent GIF" } }
+      }
+    },
+    "/vast/track/event": {
+      "get": {
+        "tags": ["VAST"],
+        "summary": "VAST Video Playback Event Beacon",
+        "description": "Receives quartiles (start, firstQuartile, midpoint, thirdQuartile, complete), mute, unmute, pause, resume, skip.",
+        "parameters": [
+          { "name": "event", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "ad_id", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "1x1 Transparent GIF" } }
+      }
+    },
+    "/vast/track/click": {
+      "get": {
+        "tags": ["VAST"],
+        "summary": "VAST Video Click Tracking Beacon",
+        "parameters": [
+          { "name": "ad_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "redirect", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "1x1 Transparent GIF or 302 Redirect" } }
+      }
+    },
+    "/copilot/campaign/{campaignId}": {
+      "get": {
+        "tags": ["AI Copilot"],
+        "summary": "Campaign Telemetry & Predictive Optimization Report",
+        "description": "Analyzes drop-off curves, VCR, CTR, hourly heatmap, and generates optimal CPV bids, budget pacing, and dayparting schedules.",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "campaignId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "AI Copilot Analysis Result",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CopilotCampaignAnalysis" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/copilot/portfolio": {
+      "get": {
+        "tags": ["AI Copilot"],
+        "summary": "Marketer Portfolio AI Analysis & Budget Rebalancer",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Portfolio Health and Cross-Campaign Rebalancing Suggestions" }
+        }
+      }
+    },
+    "/copilot/predict-bid": {
+      "post": {
+        "tags": ["AI Copilot"],
+        "summary": "Simulate Auction Performance for Target CPV Bid",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "campaign_id": { "type": "string" },
+                  "simulated_cpv": { "type": "number", "example": 0.0065 }
+                },
+                "required": ["campaign_id", "simulated_cpv"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Simulation metrics" } }
+      }
+    },
+    "/copilot/campaign/{campaignId}/apply": {
+      "post": {
+        "tags": ["AI Copilot"],
+        "summary": "One-Click Apply AI Copilot Recommendations",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "campaignId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apply_cpv": { "type": "boolean" },
+                  "recommended_cpv": { "type": "number" },
+                  "apply_dayparting": { "type": "boolean" },
+                  "recommended_hours": { "type": "array", "items": { "type": "integer" } },
+                  "apply_tags": { "type": "boolean" },
+                  "expanded_tags": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Optimizations successfully applied" } }
+      }
+    },
+    "/track/start": {
+      "post": {
+        "tags": ["Watch & Track"],
+        "summary": "Initiate Video Watch Session (Proof-of-View)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string" },
+                  "meta": { "type": "string" },
+                  "session_ticket": { "type": "string" }
+                },
+                "required": ["token", "meta", "session_ticket"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Session Started" } }
+      }
+    },
+    "/track/ping": {
+      "post": {
+        "tags": ["Watch & Track"],
+        "summary": "Video Heartbeat & Drop-off Telemetry Ping",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string" },
+                  "position": { "type": "number" },
+                  "duration": { "type": "number" },
+                  "session_ticket": { "type": "string" }
+                },
+                "required": ["token", "position", "session_ticket"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Ping verified" } }
+      }
+    },
+    "/track/complete": {
+      "post": {
+        "tags": ["Watch & Track"],
+        "summary": "Complete Video & Claim Viewer Reward",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string" },
+                  "meta": { "type": "string" },
+                  "session_ticket": { "type": "string" }
+                },
+                "required": ["token", "meta", "session_ticket"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Reward granted" } }
+      }
+    },
+    "/conversion/postback": {
+      "post": {
+        "tags": ["Conversions"],
+        "summary": "S2S Postback Conversion Attribution",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "click_id": { "type": "string" },
+                  "payout": { "type": "number" },
+                  "event_name": { "type": "string" }
+                },
+                "required": ["click_id"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Conversion recorded" } }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": ["System & Health"],
+        "summary": "Cluster and Ad Engine Health Diagnostics",
+        "responses": { "200": { "description": "System Healthy" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "OpenRtbBidRequest": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "80ce30c53c16e6ede735f123" },
+          "imp": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "example": "1" },
+                "video": {
+                  "type": "object",
+                  "properties": {
+                    "mimes": { "type": "array", "items": { "type": "string" }, "example": ["video/mp4"] },
+                    "minduration": { "type": "integer", "example": 5 },
+                    "maxduration": { "type": "integer", "example": 60 },
+                    "w": { "type": "integer", "example": 1920 },
+                    "h": { "type": "integer", "example": 1080 }
+                  }
+                },
+                "banner": {
+                  "type": "object",
+                  "properties": {
+                    "w": { "type": "integer", "example": 300 },
+                    "h": { "type": "integer", "example": 250 }
+                  }
+                },
+                "bidfloor": { "type": "number", "example": 0.50 }
+              },
+              "required": ["id"]
+            }
+          },
+          "device": {
+            "type": "object",
+            "properties": {
+              "ua": { "type": "string" },
+              "ip": { "type": "string", "example": "197.234.21.10" },
+              "geo": { "type": "object", "properties": { "country": { "type": "string", "example": "US" } } },
+              "devicetype": { "type": "integer", "example": 4 },
+              "os": { "type": "string", "example": "Android" }
+            }
+          },
+          "bcat": { "type": "array", "items": { "type": "string" }, "example": ["IAB25"] },
+          "badv": { "type": "array", "items": { "type": "string" }, "example": ["gambling.com"] }
+        },
+        "required": ["id", "imp"]
+      },
+      "OpenRtbBidResponse": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "seatbid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bid": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "impid": { "type": "string" },
+                      "price": { "type": "number" },
+                      "adid": { "type": "string" },
+                      "nurl": { "type": "string" },
+                      "lurl": { "type": "string" },
+                      "adm": { "type": "string" }
+                    }
+                  }
+                },
+                "seat": { "type": "string" }
+              }
+            }
+          },
+          "cur": { "type": "string", "example": "USD" }
+        }
+      },
+      "OpenRtbStatusResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "boolean" },
+          "dsp_engine": { "type": "string" },
+          "protocols_supported": { "type": "array", "items": { "type": "string" } },
+          "telemetry": {
+            "type": "object",
+            "properties": {
+              "qps": { "type": "number" },
+              "requests_received": { "type": "integer" },
+              "bids_submitted": { "type": "integer" },
+              "win_rate_percentage": { "type": "string" }
+            }
+          }
+        }
+      },
+      "CopilotCampaignAnalysis": {
+        "type": "object",
+        "properties": {
+          "campaign_id": { "type": "string" },
+          "performance_metrics": { "type": "object" },
+          "health_score": { "type": "integer", "example": 88 },
+          "health_grade": { "type": "string", "example": "A" },
+          "predictive_bid_optimization": { "type": "object" },
+          "dayparting_optimization": { "type": "object" },
+          "budget_pacing_optimization": { "type": "object" },
+          "audience_expansion": { "type": "object" },
+          "drop_off_curve": { "type": "array", "items": { "type": "object" } },
+          "executive_summary": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    }
+  }
+}

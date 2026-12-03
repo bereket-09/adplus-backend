@@ -1,0 +1,30 @@
+# Autoscale the worker Deployment on Kafka consumer lag (KEDA).
+# Prereq: KEDA installed in the cluster (https://keda.sh).
+# Scales adplus-workers from 1..12 based on how far behind the money topics are.
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: adplus-workers-lag
+  namespace: adplus
+spec:
+  scaleTargetRef:
+    name: adplus-workers
+  minReplicaCount: 1
+  maxReplicaCount: 12          # never exceed partition count of the hot topics
+  cooldownPeriod: 120
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: adplus-kafka-bootstrap:9092
+        consumerGroup: adplus-workers
+        topic: adplus.watch.completed
+        lagThreshold: "500"       # add a replica per ~500 msgs of lag
+        offsetResetPolicy: latest
+    - type: kafka
+      metadata:
+        bootstrapServers: adplus-kafka-bootstrap:9092
+        consumerGroup: adplus-workers
+        topic: adplus.charge.requested
+        lagThreshold: "200"       # charging is money — scale more eagerly
+        offsetResetPolicy: latest

@@ -12,16 +12,20 @@ const ffmpeg = require('fluent-ffmpeg');
 const ffmpegInstaller = require('ffmpeg-static');
 ffmpeg.setFfmpegPath(ffmpegInstaller);
 const AdEngine = require('../utils/adEngine');
+const campaignFSM = require('../fsm/campaign.fsm');
+const HateoasEngine = require('../hateoas/hateoas.engine');
 // Initialize Supabase client (used for getPublicUrl - a local synchronous operation)
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
+const supabaseUrl = process.env.SUPABASE_URL || 'https://placeholder.supabase.co';
+const supabaseKey = process.env.SUPABASE_KEY || 'placeholder-key';
+const supabase = createClient(supabaseUrl, supabaseKey);
 
 // Axios instance for direct Supabase Storage REST API calls
 // (bypasses Supabase JS client's native fetch which has issues with binary uploads in Node 20)
 const supabaseAxios = axios.create({
-  baseURL: `${process.env.SUPABASE_URL}/storage/v1`,
+  baseURL: `${supabaseUrl}/storage/v1`,
   headers: {
-    'apikey': process.env.SUPABASE_KEY,
-    'Authorization': `Bearer ${process.env.SUPABASE_KEY}`,
+    'apikey': supabaseKey,
+    'Authorization': `Bearer ${supabaseKey}`,
   },
   httpsAgent: new https.Agent({ rejectUnauthorized: false }),
   maxBodyLength: Infinity,
@@ -60,8 +64,19 @@ exports.createWithUpload = async (req, res, next) => {
       marketer_id, campaign_name, title, cost_per_view,
       budget_allocation, description, video_description,
       start_date, end_date, cta_text, cta_link,
-      payment_type, billing_model, cost_per_click
+      payment_type, billing_model, cost_per_click,
+      reward_catalog_id, targeting
     } = req.body;
+
+    // Targeting arrives as a JSON string via multipart FormData.
+    let targetingObj;
+    if (targeting) {
+      try {
+        targetingObj = typeof targeting === 'string' ? JSON.parse(targeting) : targeting;
+      } catch (_) {
+        targetingObj = undefined; // ignore malformed targeting rather than fail the upload
+      }
+    }
 
     const adDescription = video_description || description;
     const files = req.files || {};
@@ -93,7 +108,9 @@ exports.createWithUpload = async (req, res, next) => {
       budget_allocation: budget_allocation || null,
       remaining_budget, description: adDescription,
       cta_text, cta_link, payment_type: payment_type || 'standard',
-      billing_model: billing_model || 'view_only',
+      billing_model: billing_model || 'cpv',
+      reward_catalog_id: reward_catalog_id || null,
+      ...(targetingObj ? { targeting: targetingObj } : {}),
       start_date, end_date, status: "pending_approval"
     });
 
@@ -168,7 +185,7 @@ exports.createWithUpload = async (req, res, next) => {
 
     await ad.save();
     AdEngine.invalidateCache();
-    res.json({ status: true, ad });
+    res.json({ status: true, ad: HateoasEngine.decorateAd(ad, req.user?.role || 'marketer') });
 
   } catch (err) {
     logger.error(`AdController.createWithUpload - Fatal Error: ${err.message}`);
@@ -195,8 +212,13 @@ exports.update = async (req, res, next) => {
       "cta_text", "cta_link", "banner_url", "priority", "rate_tier"
     ];
 
+    if (req.body.status && req.body.status !== ad.status) {
+      await campaignFSM.transition(ad, req.body.status, { ad, user: req.user });
+      changedFields.status = { old: oldValues.status, new: req.body.status };
+    }
+
     fields.forEach((field) => {
-      if (req.body[field] !== undefined && req.body[field] !== ad[field]) {
+      if (field !== "status" && req.body[field] !== undefined && req.body[field] !== ad[field]) {
         changedFields[field] = { old: ad[field], new: req.body[field] };
         ad[field] = req.body[field];
       }
@@ -240,7 +262,7 @@ exports.update = async (req, res, next) => {
       });
     }
 
-    res.json({ status: true, ad });
+    res.json({ status: true, ad: HateoasEngine.decorateAd(ad, req.user?.role || 'marketer') });
   } catch (err) {
     logger.error(`AdController.update - Error: ${err.message}`);
     next(err);
@@ -303,8 +325,7 @@ exports.approve = async (req, res, next) => {
     }
 
     const oldValues = { ...ad.toObject() };
-
-    ad.status = 'active';
+    await campaignFSM.transition(ad, 'active', { ad, user: req.user });
     await ad.save();
 
     AdEngine.invalidateCache(); // Refresh recommendation engine
@@ -317,7 +338,7 @@ exports.approve = async (req, res, next) => {
       performed_by
     });
 
-    res.json({ status: true, ad });
+    res.json({ status: true, ad: HateoasEngine.decorateAd(ad, req.user?.role || 'admin') });
   } catch (err) {
     logger.error(`AdController.approve - ${err.message}`);
     next(err);
@@ -334,7 +355,9 @@ exports.list = async (req, res, next) => {
     const ads = await Ad.find({})
       .populate("marketer_id", "name email");
 
-    res.json({ status: true, ads });
+    const decoratedAds = ads.map((ad) => HateoasEngine.decorateAd(ad, req.user?.role || 'admin'));
+
+    res.json({ status: true, ads: decoratedAds });
   } catch (err) {
     logger.error(`AdController.list - ${err.message}`);
     next(err);
@@ -360,12 +383,14 @@ exports.listByMarketer = async (req, res, next) => {
     const ads = await Ad.find({ marketer_id: marketerId })
       .populate("marketer_id", "name email");
 
+    const decoratedAds = ads.map((ad) => HateoasEngine.decorateAd(ad, req.user?.role || 'marketer'));
+
     res.json({
       status: true,
       marketerId,
       marketerInfo: marketer,
       adCount: ads.length,
-      ads
+      ads: decoratedAds
     });
   } catch (err) {
     logger.error(`AdController.listByMarketer - ${err.message}`);

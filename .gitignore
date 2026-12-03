@@ -1,0 +1,20 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Dependencies
+node_modules/
+
+# Logs
+*.log
+logs/
+
+# Uploads (runtime-generated)
+src/public/uploaded_videos/*
+!src/public/uploaded_videos/.gitkeep
+
+# OS / editor
+.DS_Store
+*.code-workspace
