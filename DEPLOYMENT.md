@@ -11,8 +11,7 @@ Two services + two managed datastores:
 
 > **Secrets never live in this repo.** The tables below give each variable's
 > **format and purpose** — set the real values only in onrender / Vercel dashboards
-> (or your secret manager). The committed `.env` still contains real secrets from an
-> earlier state and must be rotated + untracked (see §5).
+> (or your secret manager).
 
 ---
 
@@ -23,15 +22,14 @@ Two services + two managed datastores:
 | `NODE_ENV` | ✅ | `production` | enables the security guards |
 | `MONGO_URI` | ✅ | `mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/?appName=adlaunch` | Atlas |
 | `JWT_SECRET` | ✅ **(or the app refuses to boot)** | 32+ random chars → `openssl rand -base64 32` | **must be byte-identical to the frontend `JWT_SECRET`** (the bridge signs ad-engine tokens with it) |
-| `REDIS_URL` | ✅ (full engine) | `rediss://default:<password>@big-muskox-78384.upstash.io:6379` | **`rediss://` (TLS)**, not `redis://`. TLS auto-enabled for `rediss://` / `*.upstash.io`. Without Redis the engine runs degraded in-memory (per-process). |
-| `OCS_TRIGGER_KEY` | ✅ (or triggers 401) | shared secret with ETC's OCS | sent by OCS as header `x-ocs-key`; **fails closed in prod if unset** |
-| `WATCH_BASE_URL` | ✅ | `https://adlaunch-next.vercel.app` | used to build the SMS watch link |
-| `CORS_ORIGINS` | ✅ | `https://adlaunch-next.vercel.app` | comma-separated browser allowlist |
+| `REDIS_URL` | ✅ (full engine) | `rediss://default:<password>@<name>.upstash.io:6379` | **`rediss://` (TLS)**, not `redis://`. TLS auto-enabled for `rediss://` / `*.upstash.io`. Without Redis the engine runs degraded in-memory (per-process). |
+| `OCS_TRIGGER_KEY` | ✅ (or triggers 401) | shared secret with the operator's OCS | sent by OCS as header `x-ocs-key`; **fails closed in prod if unset** |
+| `WATCH_BASE_URL` | ✅ | `https://<frontend-host>` | used to build the SMS watch link |
+| `CORS_ORIGINS` | ✅ | `https://<frontend-host>` | comma-separated browser allowlist |
 | `WORKERS_ENABLED` | ✅ | `true` | run decision/sweeper/fraud workers in this process |
-| `TOKEN_SECRET` | ✅ | random | watch-token secret |
-| `API_DOMAIN` | rec | `https://adplus-backend.onrender.com` | |
+| `API_DOMAIN` | rec | `https://<api-host>` | |
 | `REDIS_PREFIX` | opt | `adplus:` | Redis key namespace |
-| `SUPABASE_URL` / `SUPABASE_KEY` | ✅ (uploads) | Supabase project URL + key | video/banner/KYC storage — **rotate the leaked service-role key** |
+| `SUPABASE_URL` / `SUPABASE_KEY` | ✅ (uploads) | Supabase project URL + key | video/banner/KYC storage |
 | `SMS_DRIVER` / `SMS_HTTP_URL` / `SMS_API_KEY` / `SMS_SENDER_ID` | when live | HTTP gateway | defaults to `mock` (log-only) if unset |
 | `REWARD_DRIVER` / `REWARD_HTTP_URL` / `REWARD_API_KEY` | when live | sync HTTP | defaults to `mock` if unset |
 | `LOG_LEVEL` | opt | `info` | |
@@ -41,9 +39,9 @@ Two services + two managed datastores:
 
 | Variable | Required | Format / value | Notes |
 |---|:--:|---|---|
-| `BACKEND_URL` | ✅ | `https://adplus-backend.onrender.com/api/v1` | proxy target |
+| `BACKEND_URL` | ✅ | `https://<api-host>/api/v1` | proxy target |
 | `BETTER_AUTH_SECRET` | ✅ | `openssl rand -base64 32` | Better Auth session signing |
-| `BETTER_AUTH_URL` | ✅ | `https://adlaunch-next.vercel.app` | |
+| `BETTER_AUTH_URL` | ✅ | `https://<frontend-host>` | |
 | `MONGODB_URI` | ✅ | **the same Atlas URI + same database as the backend's `MONGO_URI`** | identity is co-located; the bridge/hook query that shared DB. If the backend URI has no db-name it resolves to `test` on both — keep them identical. |
 | `JWT_SECRET` | ✅ | **identical to the backend `JWT_SECRET`** | the bridge (`/api/bridge-token`) signs the ad-engine JWT with this |
 | `MIGRATE_KEY` | one-time | random secret | authorizes the account-migration route (§4) |
@@ -64,18 +62,18 @@ Two services + two managed datastores:
 
 **Health / engine status** (redis, queue depth, worker tallies):
 ```bash
-curl https://adplus-backend.onrender.com/api/v1/health
+curl https://<api-host>/api/v1/health
 ```
 
 **OCS trigger — single** (OCS sends this on morning data-depreciation):
 ```bash
-curl -XPOST https://adplus-backend.onrender.com/api/v1/trigger \
+curl -XPOST https://<api-host>/api/v1/trigger \
   -H 'content-type: application/json' -H 'x-ocs-key: <OCS_TRIGGER_KEY>' \
   -d '{"msisdn":"251911223344"}'
 ```
 **OCS trigger — batch** (preferred for the morning run):
 ```bash
-curl -XPOST https://adplus-backend.onrender.com/api/v1/trigger \
+curl -XPOST https://<api-host>/api/v1/trigger \
   -H 'content-type: application/json' -H 'x-ocs-key: <OCS_TRIGGER_KEY>' \
   -d '{"msisdns":["251911223344","251922334455"]}'
 # -> 202 {"accepted":N,"rejected":M}   (invalid MSISDNs are rejected)
@@ -96,7 +94,7 @@ node createAdmin.js
 imports every marketer + admin, linked by email, returns temp passwords to
 distribute — users then reset via `/account/security`):
 ```bash
-curl -XPOST https://adlaunch-next.vercel.app/api/auth-migrate \
+curl -XPOST https://<frontend-host>/api/auth-migrate \
   -H 'x-migrate-key: <MIGRATE_KEY>'
 # -> { migrated: N, results: [ { email, role, tempPassword }, ... ] }
 ```
@@ -112,11 +110,11 @@ curl -XPOST https://adlaunch-next.vercel.app/api/auth-migrate \
 5. `node scripts/ensure-indexes.js` (off-peak) to build indexes on Atlas.
 6. `node createAdmin.js` (or migrate) so an admin exists.
 7. Run the Better Auth migration (§4) if importing existing accounts.
-8. Point ETC's OCS at `/api/v1/trigger` with the shared `x-ocs-key`.
+8. Point the operator's OCS at `/api/v1/trigger` with the shared `x-ocs-key`.
 9. Wire the real SMS + reward payloads (`src/integrations/sms/httpSms.js`,
    `src/integrations/reward/httpReward.js`) and flip `SMS_DRIVER`/`REWARD_DRIVER` to `http`.
 
-## 6. Security follow-ups
-- **Rotate** the previously-committed **Atlas password** and **Supabase service-role key**, then `git rm --cached .env` and commit (keep the local file).
-- Keep a **private** secret sheet (not in git) for the actual values.
+## 6. Security notes
+- Keep `.env` out of git (it is in `.gitignore`); set real values only in the hosting dashboards or a secret manager.
+- Rotate any credential that has ever been committed or shared, and keep a **private** secret sheet (not in git) for the actual values.
 - Consider an Upstash-backed distributed rate limiter later (current limiter is per-process).
